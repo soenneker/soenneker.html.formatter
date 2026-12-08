@@ -45,9 +45,9 @@
     <ItemGroup>
         <PackageReference Include="Soenneker.AngleSharp.Parser" Version="11.0.155" />
         <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1002" />
-        <PackageReference Include="Soenneker.Utils.File" Version="11.0.2369" />
+        <PackageReference Include="Soenneker.Utils.File" Version="11.0.2370" />
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.139" />
+        <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.140" />
     </ItemGroup>
 </Project>
