@@ -44,7 +44,7 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.AngleSharp.Parser" Version="11.0.158" />
-        <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1005" />
+        <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1006" />
         <PackageReference Include="Soenneker.Utils.File" Version="11.0.2374" />
     </ItemGroup>
     <ItemGroup>
