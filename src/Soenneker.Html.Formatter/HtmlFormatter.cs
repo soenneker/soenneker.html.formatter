@@ -140,7 +140,7 @@ public sealed class HtmlFormatter : IHtmlFormatter
 
         var builder = new StringBuilder(Math.Max(html.Length + 64, 256));
 
-        await using var writer = new StringWriter(builder, CultureInfo.InvariantCulture);
+        using var writer = new StringWriter(builder, CultureInfo.InvariantCulture);
         document.ToHtml(writer, formatter);
 
         return TrimTrailingLineEndings(builder);
@@ -156,7 +156,7 @@ public sealed class HtmlFormatter : IHtmlFormatter
 
         var builder = new StringBuilder(Math.Max(html.Length + 64, 256));
 
-        await using var writer = new StringWriter(builder, CultureInfo.InvariantCulture);
+        using var writer = new StringWriter(builder, CultureInfo.InvariantCulture);
 
         foreach (INode node in nodes)
         {
