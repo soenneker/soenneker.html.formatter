@@ -8,6 +8,7 @@ using Soenneker.Html.Formatter.Abstract;
 using Soenneker.Utils.Directory.Abstract;
 using Soenneker.Utils.File.Abstract;
 using System;
+using System.Buffers;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -120,16 +121,16 @@ public sealed class HtmlFormatter : IHtmlFormatter
         return htmlFiles;
     }
 
-    private async ValueTask<string> Process(string? html, IMarkupFormatter formatter, CancellationToken cancellationToken)
+    private ValueTask<string> Process(string? html, IMarkupFormatter formatter, CancellationToken cancellationToken)
     {
         if (html.IsNullOrWhiteSpace())
-            return string.Empty;
+            return ValueTask.FromResult(string.Empty);
 
         string input = StripBom(html);
 
         return LooksLikeDocument(input)
-            ? await SerializeDocument(input, formatter, cancellationToken).NoSync()
-            : await SerializeFragment(input, formatter, cancellationToken).NoSync();
+            ? SerializeDocument(input, formatter, cancellationToken)
+            : SerializeFragment(input, formatter, cancellationToken);
     }
 
     private async ValueTask<string> SerializeDocument(string html, IMarkupFormatter formatter, CancellationToken cancellationToken)
@@ -150,7 +151,8 @@ public sealed class HtmlFormatter : IHtmlFormatter
     {
         HtmlParser parser = await _angleSharpParser.Get(AngleSharpContextType.Fast, cancellationToken).NoSync();
 
-        IHtmlDocument document = await parser.ParseDocumentAsync("<body></body>", cancellationToken).NoSync();
+        cancellationToken.ThrowIfCancellationRequested();
+        IHtmlDocument document = parser.ParseDocument("<body></body>");
         IElement context = document.Body ?? document.CreateElement("body");
         INodeList nodes = parser.ParseFragment(html, context);
 
@@ -166,11 +168,10 @@ public sealed class HtmlFormatter : IHtmlFormatter
         return TrimTrailingLineEndings(builder);
     }
 
-    private static bool LooksLikeDocument(string html)
-    {
-        return html.Contains("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) || html.Contains("<html", StringComparison.OrdinalIgnoreCase) ||
-               html.Contains("<head", StringComparison.OrdinalIgnoreCase) || html.Contains("<body", StringComparison.OrdinalIgnoreCase);
-    }
+    private static readonly SearchValues<string> _documentMarkers =
+        SearchValues.Create(["<!DOCTYPE", "<html", "<head", "<body"], StringComparison.OrdinalIgnoreCase);
+
+    private static bool LooksLikeDocument(string html) => html.AsSpan().ContainsAny(_documentMarkers);
 
     private static string StripBom(string value)
     {
