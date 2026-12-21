@@ -9,9 +9,7 @@ using Soenneker.Utils.Directory.Abstract;
 using Soenneker.Utils.File.Abstract;
 using System;
 using System.Buffers;
-using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
@@ -22,14 +20,15 @@ using System.Collections.Generic;
 
 namespace Soenneker.Html.Formatter;
 
-/// <inheritdoc cref="IHtmlFormatter" />
 public sealed class HtmlFormatter : IHtmlFormatter
 {
-    private static readonly PrettyMarkupFormatter _prettyFormatter = new();
+    [ThreadStatic]
+    private static PrettyMarkupFormatter? _prettyFormatter;
 
     private readonly IFileUtil _fileUtil;
     private readonly IDirectoryUtil _directoryUtil;
     private readonly IAngleSharpParser _angleSharpParser;
+    private IElement? _emptyBody;
 
     public HtmlFormatter(IFileUtil fileUtil, IDirectoryUtil directoryUtil, IAngleSharpParser angleSharpParser)
     {
@@ -38,10 +37,10 @@ public sealed class HtmlFormatter : IHtmlFormatter
         _angleSharpParser = angleSharpParser;
     }
 
-    public ValueTask<string> PrettyPrint(string? html, CancellationToken cancellationToken = default) => Process(html, _prettyFormatter, cancellationToken);
+    public ValueTask<string> PrettyPrint(string? html, CancellationToken cancellationToken = default) => Process(html, true, cancellationToken);
 
     public ValueTask<string> Normalize(string? html, CancellationToken cancellationToken = default) =>
-        Process(html, HtmlMarkupFormatter.Instance, cancellationToken);
+        Process(html, false, cancellationToken);
 
     public async ValueTask<string> PrettyPrintFile(string filePath, bool log = true, CancellationToken cancellationToken = default)
     {
@@ -121,7 +120,7 @@ public sealed class HtmlFormatter : IHtmlFormatter
         return htmlFiles;
     }
 
-    private ValueTask<string> Process(string? html, IMarkupFormatter formatter, CancellationToken cancellationToken)
+    private ValueTask<string> Process(string? html, bool pretty, CancellationToken cancellationToken)
     {
         if (html.IsNullOrWhiteSpace())
             return ValueTask.FromResult(string.Empty);
@@ -129,43 +128,58 @@ public sealed class HtmlFormatter : IHtmlFormatter
         string input = StripBom(html);
 
         return LooksLikeDocument(input)
-            ? SerializeDocument(input, formatter, cancellationToken)
-            : SerializeFragment(input, formatter, cancellationToken);
+            ? SerializeDocument(input, pretty, cancellationToken)
+            : SerializeFragment(input, pretty, cancellationToken);
     }
 
-    private async ValueTask<string> SerializeDocument(string html, IMarkupFormatter formatter, CancellationToken cancellationToken)
+    private async ValueTask<string> SerializeDocument(string html, bool pretty, CancellationToken cancellationToken)
     {
         HtmlParser parser = await _angleSharpParser.Get(cancellationToken).NoSync();
 
         IHtmlDocument document = await parser.ParseDocumentAsync(html, cancellationToken).NoSync();
 
-        var builder = new StringBuilder(Math.Max(html.Length + 64, 256));
-
-        using var writer = new StringWriter(builder, CultureInfo.InvariantCulture);
-        document.ToHtml(writer, formatter);
-
-        return TrimTrailingLineEndings(builder);
+        return Serialize(document, pretty);
     }
 
-    private async ValueTask<string> SerializeFragment(string html, IMarkupFormatter formatter, CancellationToken cancellationToken)
+    private async ValueTask<string> SerializeFragment(string html, bool pretty, CancellationToken cancellationToken)
     {
         HtmlParser parser = await _angleSharpParser.Get(AngleSharpContextType.Fast, cancellationToken).NoSync();
 
         cancellationToken.ThrowIfCancellationRequested();
-        IHtmlDocument document = parser.ParseDocument("<body></body>");
-        IElement context = document.Body ?? document.CreateElement("body");
-        INodeList nodes = parser.ParseFragment(html, context);
-
-        var builder = new StringBuilder(Math.Max(html.Length + 64, 256));
-
-        using var writer = new StringWriter(builder, CultureInfo.InvariantCulture);
-
-        foreach (INode node in nodes)
+        IElement? context = Interlocked.Exchange(ref _emptyBody, null);
+        if (context is null)
         {
-            node.ToHtml(writer, formatter);
+            IHtmlDocument document = parser.ParseDocument("<body></body>");
+            context = document.Body ?? document.CreateElement("body");
         }
 
-        return TrimTrailingLineEndings(builder);
+        INodeList nodes = parser.ParseFragment(html, context);
+        // Retain only the untouched context when the fragment belongs to a separate document.
+        if (nodes.Length > 0 && !ReferenceEquals(nodes[0].Owner, context.Owner) && !context.HasChildNodes)
+            Interlocked.CompareExchange(ref _emptyBody, context, null);
+
+        return Serialize(nodes, pretty);
+    }
+
+    private static string Serialize(IMarkupFormattable content, bool pretty)
+    {
+        string result;
+        if (pretty)
+        {
+            // PrettyMarkupFormatter tracks indentation. Reuse it only during synchronous serialization.
+            PrettyMarkupFormatter formatter = _prettyFormatter ?? new PrettyMarkupFormatter();
+            _prettyFormatter = null;
+            result = content.ToHtml(formatter);
+            _prettyFormatter = formatter;
+        }
+        else
+            result = content.ToHtml(HtmlMarkupFormatter.Instance);
+
+        int length = result.Length;
+        while (length > 0 && result[length - 1] is '\r' or '\n')
+            length--;
+
+        return result[..length];
     }
 
     private static readonly SearchValues<string> _documentMarkers =
@@ -176,13 +190,5 @@ public sealed class HtmlFormatter : IHtmlFormatter
     private static string StripBom(string value)
     {
         return value.Length > 0 && value[0] == '\uFEFF' ? value[1..] : value;
-    }
-
-    private static string TrimTrailingLineEndings(StringBuilder builder)
-    {
-        int length = builder.Length;
-        while (length > 0 && builder[length - 1] is '\r' or '\n')
-            length--;
-        return builder.ToString(0, length);
     }
 }

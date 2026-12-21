@@ -22,9 +22,25 @@ public sealed class HtmlFormatterTests : HostedUnitTest
     }
 
     [Test]
-    public void Default()
+    public async ValueTask Concurrent_fragments_have_independent_indentation_and_content(CancellationToken cancellationToken)
     {
+        const string sample = "<div><ul><li>item</li></ul><p>end</p></div>";
+        string expected = await _util.PrettyPrint(sample, cancellationToken);
+        await Parallel.ForAsync(0, 128, cancellationToken, async (i, token) =>
+        {
+            string label = $"item{i}";
+            string html = sample.Replace("item", label);
+            string formatted = await _util.PrettyPrint(html, token);
+            await Assert.That(formatted).IsEqualTo(expected.Replace("item", label));
+            await Assert.That(await _util.Normalize(html, token)).IsEqualTo(html);
+        });
+    }
 
+    [Test]
+    public async ValueTask Normalize_preserves_siblings_and_trims_only_trailing_line_breaks(CancellationToken cancellationToken)
+    {
+        const string html = "\uFEFF<span>1</span><span>2</span> \r\n";
+        await Assert.That(await _util.Normalize(html, cancellationToken)).IsEqualTo("<span>1</span><span>2</span> ");
     }
 
     [Test]
