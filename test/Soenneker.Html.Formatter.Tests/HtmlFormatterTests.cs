@@ -67,4 +67,14 @@ public sealed class HtmlFormatterTests : HostedUnitTest
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    [Test]
+    public async ValueTask Plain_fragments_keep_internal_spacing_and_escape_markup(CancellationToken cancellationToken)
+    {
+        const string text = "Hello,  world!";
+        await Assert.That(await _util.Normalize(text, cancellationToken)).IsEqualTo(text);
+        await Assert.That(await _util.PrettyPrint(text, cancellationToken)).IsEqualTo(text);
+        await Assert.That(await _util.Normalize("  text  ", cancellationToken)).IsEqualTo("  text  ");
+        await Assert.That(await _util.Normalize("a & b", cancellationToken)).IsEqualTo("a &amp; b");
+    }
 }

@@ -146,6 +146,10 @@ public sealed class HtmlFormatter : IHtmlFormatter
         HtmlParser parser = await _angleSharpParser.Get(AngleSharpContextType.Fast, cancellationToken).NoSync();
 
         cancellationToken.ThrowIfCancellationRequested();
+        // Pretty printing also adjusts whitespace at fragment boundaries.
+        if (html.Length > 0 && (!pretty || (html[0] != ' ' && html[^1] != ' ')) && !html.AsSpan().ContainsAnyExcept(_plainText))
+            return html;
+
         IElement? context = Interlocked.Exchange(ref _emptyBody, null);
         if (context is null)
         {
@@ -181,6 +185,10 @@ public sealed class HtmlFormatter : IHtmlFormatter
 
         return result[..length];
     }
+
+    // These printable characters need neither HTML escaping nor line-ending normalization.
+    private static readonly SearchValues<char> _plainText =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,!?-_:;/()[]#+");
 
     private static readonly SearchValues<string> _documentMarkers =
         SearchValues.Create(["<!DOCTYPE", "<html", "<head", "<body"], StringComparison.OrdinalIgnoreCase);
