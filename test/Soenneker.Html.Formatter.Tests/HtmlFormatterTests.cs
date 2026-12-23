@@ -1,3 +1,4 @@
+using Soenneker.Utils.Directory.Abstract;
 using Soenneker.Utils.File.Abstract;
 using Soenneker.Html.Formatter.Abstract;
 using Soenneker.Tests.HostedUnit;
@@ -50,7 +51,7 @@ public sealed class HtmlFormatterTests : HostedUnitTest
         string file = Path.Combine(directory, "index.html");
         const string input = "<div><span>Hello</span></div>";
 
-        Directory.CreateDirectory(directory);
+        await Resolve<IDirectoryUtil>(true).Create(directory, cancellationToken: cancellationToken);
 
         try
         {
@@ -64,7 +65,7 @@ public sealed class HtmlFormatterTests : HostedUnitTest
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            await Resolve<IDirectoryUtil>(true).Delete(directory);
         }
     }
 
